@@ -689,6 +689,25 @@ impl PasserDevice {
     }
 }
 
+/// The group's membership, as the bus checks it on every request another device makes:
+/// a member that asks something is around, which the member list shows ("seen ...").
+/// Without this, a phone that only ever calls this PC (its app sleeps otherwise) looked
+/// unseen for days on the PC.
+struct HeardFrom {
+    group: Arc<Group>,
+    cache: Arc<MemberCache>,
+}
+
+impl passer_bus::MembershipView for HeardFrom {
+    fn is_member(&self, device: &DeviceId) -> bool {
+        let member = self.group.is_member(device);
+        if member {
+            self.cache.touch(device);
+        }
+        member
+    }
+}
+
 impl PasserDevice {
     fn with_identity(home: PathBuf, identity: Identity) -> Arc<Self> {
         Arc::new(Self {
@@ -1106,15 +1125,18 @@ impl PasserDevice {
         let approver = RemoteApprover::new(group.clone(), prompter.clone());
         let me = name_of(&group, &self.identity.id());
         let details = self.details.lock().expect("details lock").clone();
-        let mut builder = Bus::builder(group.clone())
-            .module(Arc::new(
-                passer_device_info::DeviceInfo::new(me).with_details(details),
-            ))
-            .approver(approver.clone())
-            .policy(self.load_policy()?)
-            .journal(Arc::new(
-                Journal::open(self.journal_path()).map_err(PasserError::storage)?,
-            ));
+        let mut builder = Bus::builder(Arc::new(HeardFrom {
+            group: group.clone(),
+            cache: self.cache.clone(),
+        }))
+        .module(Arc::new(
+            passer_device_info::DeviceInfo::new(me).with_details(details),
+        ))
+        .approver(approver.clone())
+        .policy(self.load_policy()?)
+        .journal(Arc::new(
+            Journal::open(self.journal_path()).map_err(PasserError::storage)?,
+        ));
         if let Some(p) = prompter {
             builder = builder.module(Arc::new(ApprovalModule::new(group.clone(), p)));
         }

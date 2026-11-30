@@ -745,3 +745,110 @@ async fn apps_stream_bytes_both_ways_through_callbacks() {
     pc.stop().await;
     phone.stop().await;
 }
+
+/// Two approvers each add a device while they don't talk: their logs fork. The first
+/// refresh on each side brings them back to one family with every device in it.
+#[tokio::test]
+async fn approvers_adding_devices_on_their_own_end_up_in_one_family() {
+    let local = || NetworkKind::LocalOnly;
+    let names = |d: &PasserDevice| {
+        let mut v: Vec<String> = d.members().unwrap().into_iter().map(|m| m.name).collect();
+        v.sort();
+        v
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pc = device(&dir, "pc", Arc::default());
+    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.start(local(), None).await.unwrap();
+    let phone = device(&dir, "phone", Arc::default());
+    let link = pc.invite(5, true).await.unwrap().link;
+    phone.join(link, "iPhone".into(), local()).await.unwrap();
+    phone.start(local(), None).await.unwrap();
+
+    // The PC adds Atlas; the phone, on its own, adds the laptop.
+    let atlas = device(&dir, "atlas", Arc::default());
+    let link = pc.invite(5, false).await.unwrap().link;
+    atlas
+        .join(link, "Atlas iPhone".into(), local())
+        .await
+        .unwrap();
+    let laptop = device(&dir, "laptop", Arc::default());
+    let link = phone.invite(5, false).await.unwrap().link;
+    laptop.join(link, "Laptop".into(), local()).await.unwrap();
+    assert_eq!(
+        names(&pc),
+        ["Atlas iPhone", "PC", "iPhone"],
+        "the PC never heard of the laptop"
+    );
+    assert_eq!(
+        names(&phone),
+        ["Laptop", "PC", "iPhone"],
+        "the phone never heard of Atlas"
+    );
+
+    let pc_addr = pc.addresses().await.unwrap().remove(0);
+    let phone_addr = phone.addresses().await.unwrap().remove(0);
+    pc.add_peer_address("iPhone".into(), phone_addr.clone())
+        .await
+        .unwrap();
+    phone.add_peer_address("PC".into(), pc_addr).await.unwrap();
+
+    // The phone's app opens: it takes the PC's branch (the senior one) and adds the
+    // laptop again on it. Then the PC refreshes and learns about the laptop.
+    phone.refresh_members().await.unwrap();
+    pc.refresh_members().await.unwrap();
+    let all = ["Atlas iPhone", "Laptop", "PC", "iPhone"];
+    assert_eq!(names(&phone), all);
+    assert_eq!(names(&pc), all);
+
+    // The laptop, still on the losing branch, converges from the phone.
+    laptop.start(local(), None).await.unwrap();
+    laptop
+        .add_peer_address("iPhone".into(), phone_addr)
+        .await
+        .unwrap();
+    laptop.refresh_members().await.unwrap();
+    assert_eq!(names(&laptop), all);
+
+    for d in [pc, phone, laptop] {
+        d.stop().await;
+    }
+}
+
+/// A phone whose app sleeps rarely answers the PC, but it calls the PC: that counts as
+/// seen, so the PC does not show it as gone for days.
+#[tokio::test]
+async fn a_member_that_calls_counts_as_seen() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = device(&dir, "pc", Arc::default());
+    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.start(NetworkKind::LocalOnly, None).await.unwrap();
+    let phone = device(&dir, "phone", Arc::default());
+    let link = pc.invite(5, false).await.unwrap().link;
+    phone
+        .join(link, "iPhone".into(), NetworkKind::LocalOnly)
+        .await
+        .unwrap();
+    phone.start(NetworkKind::LocalOnly, None).await.unwrap();
+    phone
+        .add_peer_address("PC".into(), pc.addresses().await.unwrap().remove(0))
+        .await
+        .unwrap();
+    let seen = |pc: &PasserDevice| {
+        pc.members()
+            .unwrap()
+            .into_iter()
+            .find(|m| m.name == "iPhone")
+            .and_then(|m| m.answered_at)
+    };
+    assert_eq!(seen(&pc), None, "the PC never reached it");
+
+    phone
+        .call("PC".into(), "device.info".into(), "{}".into())
+        .await
+        .unwrap();
+    assert!(seen(&pc).is_some(), "it called: it is around");
+
+    pc.stop().await;
+    phone.stop().await;
+}

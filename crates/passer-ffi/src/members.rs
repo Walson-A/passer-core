@@ -54,7 +54,8 @@ pub struct Offered {
 pub struct Entry {
     pub described: Option<Described>,
     pub offered: Vec<Offered>,
-    /// When the member last answered a refresh (Unix seconds).
+    /// When this device last heard from the member (Unix seconds): it answered a
+    /// refresh, or it asked this device something.
     pub answered_at: u64,
 }
 
@@ -91,6 +92,23 @@ impl MemberCache {
         self.save(&entries);
     }
 
+    /// The member just asked this device something: it is around. Saved at most once a
+    /// minute per member, as requests can come many times a second.
+    pub fn touch(&self, device: &DeviceId) {
+        let now = now_secs();
+        let mut entries = self.entries.lock().expect("member cache lock");
+        let entry = entries.entry(device.to_string()).or_insert_with(|| Entry {
+            described: None,
+            offered: Vec::new(),
+            answered_at: 0,
+        });
+        if now.saturating_sub(entry.answered_at) < 60 {
+            return;
+        }
+        entry.answered_at = now;
+        self.save(&entries);
+    }
+
     fn put(&self, device: &DeviceId, entry: Entry) {
         let mut entries = self.entries.lock().expect("member cache lock");
         entries.insert(device.to_string(), entry);
@@ -120,6 +138,15 @@ impl MemberCache {
         for device in members {
             let node = node.clone();
             tasks.spawn(async move {
+                // Compare device logs first. Without a coordination server, this is how
+                // an addition made on one device reaches the others, and how two
+                // approvers who each added a device at the same time converge on one
+                // log (the fork choice keeps one branch, the other device replays its
+                // own entries on it).
+                let addr = node.peers().addr_of(&device);
+                if let Ok(Err(e)) = tokio::time::timeout(ANSWER_WITHIN, node.sync_log(addr)).await {
+                    tracing::debug!("log not synced with {device}: {e:#}");
+                }
                 let entry = tokio::time::timeout(ANSWER_WITHIN, ask(&node, device))
                     .await
                     .ok()
