@@ -101,7 +101,7 @@ An independent review (separate from the author of the code) reported 12 finding
 - **Log updates** travel through the coordination server or a peer when a device syncs
   (every 30 s). A device that never saw an update cannot detect that the server withholds
   it; gossip between devices would reduce this. The server sees metadata (keys, device
-  names, IPs, online times. Requests are rate-limited per device key; since keys cost
+  names, IPs, online times). Requests are rate-limited per device key; since keys cost
   nothing, a flood from many keys is bounded by the server's verification capacity, not
   stopped.
 - **Fork choice with three or more concurrent branches** is decided pairwise; the rule is

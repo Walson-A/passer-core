@@ -176,5 +176,5 @@ pinned to the bridge device.
 - Video and audio stay WebRTC in the screen project, with the bus for identity,
   permission and signalling.
 - A hardware-bound root key (Secure Enclave, TPM) signing a rotatable transport key.
-- A reference push gateway; push of log updates (today: pull with `sync`).
+- Push of log updates (today: pull with `sync`).
 - Freezing the wire protocol and the `passer-ffi` surface for 1.0.
