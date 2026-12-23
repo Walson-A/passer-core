@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="#try-it">Try it</a> ·
-  <a href="docs/integrating.md">Build on it</a> ·
+  <a href="#use-it-in-your-project">Use it in your project</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="docs/security.md">Security</a>
 </p>
@@ -79,6 +79,60 @@ By default the command line finds devices through [n0](https://n0.computer)'s pu
 which are meant for development. [The command-line guide](docs/cli.md) covers a purely local
 network, your own servers, shared folders and permissions.
 
+## Use it in your project
+
+An ability is a small Rust module: it says what it offers, then does it. Here, a PC that can
+show a note:
+
+```rust
+#[async_trait]
+impl Module for Notes {
+    fn manifest(&self) -> Manifest {
+        let input = json!({
+            "type": "object",
+            "properties": { "text": { "type": "string", "maxLength": 200 } },
+            "required": ["text"]
+        });
+        Manifest {
+            module: "notes".into(),
+            version: "0.1.0".into(),
+            capabilities: vec![Capability::call(
+                "note.show", "Show a note", "Shows a short note on the screen.", Effect::Write, input,
+            )],
+        }
+    }
+
+    // Runs only once the caller, the input and the rules have been checked.
+    async fn invoke(&self, _: Ctx, _: &str, input: Value) -> Result<Value, ModuleError> {
+        println!("Note: {}", input["text"]);
+        Ok(json!({ "shown": true }))
+    }
+}
+```
+
+The PC adds it, and any device of the group can call it:
+
+```rust
+pc.add_module(Arc::new(Notes));
+pc.start(NetworkKind::LocalOnly, None).await?;
+
+// on the laptop
+laptop.call("PC".into(), "note.show".into(), r#"{"text":"Dinner is ready"}"#.into()).await?;
+```
+
+The complete program, with the pairing, is
+[`notes.rs`](crates/passer-ffi/examples/notes.rs). There is no crates.io release yet, so depend
+on a commit:
+
+```toml
+[dependencies]
+passer-ffi = { git = "https://github.com/Walson-A/passer-core", rev = "<commit>" }
+passer-bus = { git = "https://github.com/Walson-A/passer-core", rev = "<commit>" }
+```
+
+[Integrating](docs/integrating.md) covers iPhone and Android apps, files, streams, and what is
+still missing for a product.
+
 ## Let an AI agent use a device
 
 passer-core speaks [MCP](https://modelcontextprotocol.io), so Claude Desktop, Claude Code or
@@ -120,9 +174,6 @@ The bindings expose a single object, `PasserDevice`. Prototype builds for phones
 | [`passer-coord`](crates/passer-coord) | server: helps devices find each other |
 | [`passer-push`](crates/passer-push) | server: wakes sleeping phones |
 | [`passer-cli`](crates/passer-cli) | the `passer-core` command |
-
-To add an ability of your own, start from `passer-device-info`: it is the smallest module and
-serves as the template.
 
 Screen sharing and remote control are left out on purpose and belong to a separate project.
 So do accounts, billing and the hosted service.
