@@ -30,9 +30,10 @@ it will come.
   streams the file `provide_file` names. Callers use `send_file` and `fetch_file`, with a
   `TransferProgress` callback. A broken transfer leaves nothing behind.
 
-- **iOS, macOS (Swift) and Android (Kotlin)**: generate the bindings yourself (see
-  [`platforms.md`](platforms.md)), build the library for your targets, and implement the
-  three callbacks (`KeyVault`, `ApprovalPrompter`, `CapabilityHandler`).
+- **iOS, macOS (Swift) and Android (Kotlin)**: take the prototype builds from the
+  [releases](https://github.com/Walson-A/passer-core/releases), or generate the bindings and
+  build the library yourself (see [`platforms.md`](platforms.md)), then implement the three
+  callbacks (`KeyVault`, `ApprovalPrompter`, `CapabilityHandler`).
 
 - **Rust hosts and raw streams**: `PasserDevice::add_module` (any `passer_bus::Module`, such
   as `passer_exec::Exec` to run a helper program over a stream), `set_indicator` (required
@@ -69,7 +70,7 @@ it will come.
 | Missing | Why it matters | Plan |
 |---|---|---|
 | A stable API (still 0.x) | the protocol and the types will change; apps built today will break | freeze the wire protocol and the `passer-ffi` surface, then semantic versioning |
-| Published packages | no crates.io release, no Swift Package / XCFramework, no Android AAR on Maven | release builds of `passer-ffi` with the generated bindings for each platform |
+| Published packages | no crates.io release, no Swift Package, no Android AAR on Maven; only [prototype builds](https://github.com/Walson-A/passer-core/releases) (XCFramework, `jniLibs` and bindings) | proper packages of `passer-ffi` for each platform |
 | An external security audit | the code was reviewed, not audited | required before 1.0 |
 | Approvals on a sleeping phone | an approval waits 60 s; a woken phone must show it in time | needs the app's notification handling, then real-device testing |
 | Streams beyond files | screens and audio need datagrams or timed frames | with the screen project |

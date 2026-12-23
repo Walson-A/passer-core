@@ -58,7 +58,8 @@ for Android, build with `cargo ndk` for each ABI and put the `.so` files in `jni
 - **iOS suspends apps in the background**: a connection lives about 30 seconds after the
   app leaves the screen. An iPhone is therefore mostly a *caller* and an *approver*; it
   serves capabilities while the app is open. Reaching a sleeping iPhone needs a push
-  notification (planned), which wakes the app or shows the approval.
+  notification, sent by the coordination server through `passer-push`; the app must handle it
+  (see [`integrating.md`](integrating.md)).
 - **Local network access** on iOS needs the user's permission (`NSLocalNetworkUsageDescription`);
   connecting through a relay or a coordination server does not.
 - **Android** allows a foreground service for longer sessions, at the cost of a permanent
