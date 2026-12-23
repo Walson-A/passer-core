@@ -39,7 +39,7 @@ it will come.
   for capabilities that show or control the device), and `open_stream` on the caller's
   side. Swift and Kotlin apps open raw streams with `connectStream(device, capability,
   inputJson, sink)`: what arrives goes to their `StreamSink` (`onData`, `onClosed`), and the
-  returned `StreamHandle` sends (`send`), ends this side (`close`), stops everything
+  returned `StreamHandle` sends (`send`), ends this side (`close`, `finish` in Kotlin), stops everything
   (`cancel`) and gives the final answer (`result`). They serve their own with
   `addStreamCapabilities(specs, server)`: their `StreamServer.serve` gets a `ServedStream`
   to pull from (`next`) and send to (`send`), and `setAppIndicator` shows the user that a
