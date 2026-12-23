@@ -746,6 +746,144 @@ async fn apps_stream_bytes_both_ways_through_callbacks() {
     phone.stop().await;
 }
 
+/// Stands in for an app that serves its screen (Swift or Kotlin). Keeps the stream after
+/// its session, as a careless app would.
+#[derive(Default)]
+struct Screen {
+    kept: Mutex<Option<Arc<passer_ffi::ServedStream>>>,
+}
+
+#[async_trait]
+impl passer_ffi::StreamServer for Screen {
+    async fn serve(
+        &self,
+        capability: String,
+        _: Option<String>,
+        input_json: String,
+        caller: CallerInfo,
+        stream: Arc<passer_ffi::ServedStream>,
+    ) -> Result<String, PasserError> {
+        assert_eq!(caller.device_name, "PC");
+        *self.kept.lock().unwrap() = Some(stream.clone());
+        stream.send(input_json.into_bytes()).await?;
+        if capability == "screen.forever" {
+            std::future::pending::<()>().await;
+        }
+        while let Some(bytes) = stream.next().await? {
+            stream.send(bytes).await?;
+        }
+        Ok(r#"{"served":true}"#.into())
+    }
+}
+
+#[derive(Default)]
+struct Bar(Mutex<Vec<String>>);
+
+impl passer_ffi::AppIndicator for Bar {
+    fn show(&self, s: passer_ffi::IndicatedSession) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("show {} {}", s.id, s.capability));
+    }
+    fn hide(&self, id: u64) {
+        self.0.lock().unwrap().push(format!("hide {id}"));
+    }
+}
+
+#[tokio::test]
+async fn apps_serve_their_own_streams_until_the_session_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let tablet = device(&dir, "tablet", Arc::default());
+    tablet
+        .create_group("Walson".into(), "Tablet".into())
+        .unwrap();
+    let spec = |name: &str| CapabilitySpec {
+        name: name.into(),
+        indicator_required: true,
+        effect: EffectKind::Read,
+        ..file_spec(name, passer_ffi::StreamKind::Download, None)
+    };
+    let screen = Arc::new(Screen::default());
+    tablet.add_stream_capabilities(
+        vec![spec("screen.view"), spec("screen.forever")],
+        screen.clone(),
+    );
+    let bar = Arc::new(Bar::default());
+    tablet.set_app_indicator(bar.clone());
+    tablet.start(NetworkKind::LocalOnly, None).await.unwrap();
+    let invite = tablet.invite(5, false).await.unwrap();
+    let pc = device(&dir, "pc", Arc::default());
+    pc.join(invite.link, "PC".into(), NetworkKind::LocalOnly)
+        .await
+        .unwrap();
+    pc.start(NetworkKind::LocalOnly, None).await.unwrap();
+    pc.add_peer_address("Tablet".into(), tablet.addresses().await.unwrap().remove(0))
+        .await
+        .unwrap();
+
+    // Both ways, then a clean end with the app's answer.
+    let sink = Arc::new(Collect::default());
+    let stream = pc
+        .connect_stream(
+            "Tablet".into(),
+            "screen.view".into(),
+            "{}".into(),
+            sink.clone(),
+        )
+        .await
+        .unwrap();
+    stream.send(b"keyframe".to_vec()).await.unwrap();
+    stream.close().await;
+    assert_eq!(stream.result().await.unwrap(), r#"{"served":true}"#);
+    assert_eq!(*sink.bytes.lock().unwrap(), b"{}keyframe");
+
+    // Stopped on the tablet while the app is still at it: the caller learns it at once,
+    // and the stream the app kept no longer works.
+    let sink = Arc::new(Collect::default());
+    let stream = pc
+        .connect_stream(
+            "Tablet".into(),
+            "screen.forever".into(),
+            "{}".into(),
+            sink.clone(),
+        )
+        .await
+        .unwrap();
+    while sink.bytes.lock().unwrap().is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    tablet.stop_all_sessions().await.unwrap();
+    match tokio::time::timeout(std::time::Duration::from_secs(5), stream.result())
+        .await
+        .expect("the caller is told")
+    {
+        Err(PasserError::Refused { code, .. }) => assert_eq!(code, "interrupted"),
+        other => panic!("unexpected {other:?}"),
+    }
+    let kept = screen.kept.lock().unwrap().take().unwrap();
+    assert!(kept.send(vec![1]).await.is_err());
+    assert!(kept.next().await.is_err());
+    // Each session showed its sign, and took it back with the same id.
+    let bar = bar.0.lock().unwrap().join(", ");
+    let ids: Vec<&str> = bar
+        .split(", ")
+        .map(|e| e.split(' ').nth(1).unwrap())
+        .collect();
+    assert_eq!(ids[0], ids[1]);
+    assert_eq!(ids[2], ids[3]);
+    assert_eq!(
+        bar,
+        format!(
+            "show {0} screen.view, hide {0}, show {1} screen.forever, hide {1}",
+            ids[0], ids[2]
+        )
+    );
+
+    tablet.stop().await;
+    pc.stop().await;
+}
+
 /// Two approvers each add a device while they don't talk: their logs fork. The first
 /// refresh on each side brings them back to one family with every device in it.
 #[tokio::test]

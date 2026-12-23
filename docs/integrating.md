@@ -40,7 +40,10 @@ it will come.
   side. Swift and Kotlin apps open raw streams with `connectStream(device, capability,
   inputJson, sink)`: what arrives goes to their `StreamSink` (`onData`, `onClosed`), and the
   returned `StreamHandle` sends (`send`), ends this side (`close`), stops everything
-  (`cancel`) and gives the final answer (`result`).
+  (`cancel`) and gives the final answer (`result`). They serve their own with
+  `addStreamCapabilities(specs, server)`: their `StreamServer.serve` gets a `ServedStream`
+  to pull from (`next`) and send to (`send`), and `setAppIndicator` shows the user that a
+  session runs. The bus ends the session; `serve` is then cancelled.
 
 - **AI agents**: run `passer-core mcp` and grant capabilities with `passer-core grant`.
 
