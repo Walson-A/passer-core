@@ -18,12 +18,19 @@
   <a href="docs/security.md">Security</a>
 </p>
 
-passer-core is a Rust library that turns one person's phones and computers into a private
-group. They recognise each other by key, connect directly, and can ask one another to do
-things: send a file, read some information, run a command you chose. The device that acts
-always decides.
+You want to send a video from your phone to your PC, or see the PC's screen from the sofa.
+Before any of that can happen, the two devices have to recognise each other, find each other
+and agree on what is allowed. passer-core is the Rust library that does this part:
 
-It is the open core of [Passer](https://github.com/Walson-A/Passer).
+1. **Recognise.** You scan a code once, and the phone joins the list of your devices. Strangers
+   cannot get in.
+2. **Reach.** The phone finds the PC, directly when it can, through a relay when it cannot.
+   Everything is encrypted from one to the other.
+3. **Ask.** The PC checks your rules, asks you if needed, then accepts or refuses.
+4. **Pass.** The file, the command or the stream goes through.
+
+Your app decides what the devices do and what people see. passer-core has no interface of its
+own. It is the open core of [Passer](https://github.com/Walson-A/Passer).
 
 > [!WARNING]
 > This is a prototype (0.1). The protocol will change and nobody outside the project has
