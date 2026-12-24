@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="A beam of light leaves a phone, passes through a letter P and reaches a laptop">
+  <img src="docs/assets/banner.png" alt="A beam of light leaves a phone, passes through the Passer logo and reaches a laptop">
 </p>
 
 <h1 align="center">passer-core</h1>
@@ -30,7 +30,7 @@ and agree on what is allowed. passer-core is the Rust library that does this par
 4. **Pass.** The file, the command or the stream goes through.
 
 Your app decides what the devices do and what people see. passer-core has no interface of its
-own.
+own. It is the open core of [Passer](https://github.com/Walson-A/Passer).
 
 > [!WARNING]
 > This is a prototype (0.1). The protocol will change and nobody outside the project has

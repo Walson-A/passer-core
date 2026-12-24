@@ -7,7 +7,7 @@ of the whole depends on it.* Anything else is a module, often in its own reposit
 
 ```text
  Bridges     MCP · app intents · CLI
- Modules     device-info · files (here) · clipboard · screen (in apps or their own repositories)
+ Modules     device-info · files (here) · clipboard (Passer) · screen (Vasistas, used by Passer)
  L3 Bus      declare · validate · policy · approve · indicator · lease · journal
  L2 Node     iroh endpoint (key = device), ALPNs: bus / log / join
  L1 Members  signed device log · invitations · revocation
