@@ -2,7 +2,7 @@ name: Mobile libraries
 
 # Builds passer-ffi for phones, with the generated Swift and Kotlin bindings:
 # - on workflow_dispatch: as workflow artifacts, to check the build;
-# - on a `mobile-v*` tag: as assets of a GitHub pre-release, which the Passer app fetches.
+# - on a `mobile-v*` tag: as assets of a GitHub pre-release, which apps can fetch.
 
 on:
   workflow_dispatch:

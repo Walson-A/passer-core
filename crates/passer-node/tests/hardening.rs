@@ -62,7 +62,7 @@ impl Prompter for HeldPrompt {
 
 async fn pc_with(release: Arc<Notify>, prompter: Option<Arc<dyn Prompter>>) -> Arc<Node> {
     let id = Arc::new(Identity::generate());
-    let log = DeviceLog::create(&id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&id, "Home", "PC", now_secs()).unwrap();
     let group = Arc::new(Group::new(log, None).unwrap());
     let approver = RemoteApprover::new(group.clone(), prompter);
     let bus = Arc::new(

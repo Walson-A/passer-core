@@ -34,7 +34,7 @@ async fn joined(host: &Node, name: &str) -> Node {
 async fn setup() -> (Server, Node, Node) {
     let server = Server::spawn(&Identity::generate(), 0).await.unwrap();
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = node_from(pc_id, log, "PC").await;
     let phone = joined(&pc, "iPhone").await;
     (server, pc, phone)
@@ -174,7 +174,7 @@ async fn concurrent_histories_converge_once() {
 async fn a_stolen_approver_cannot_take_over_through_the_server() {
     let server = Server::spawn(&Identity::generate(), 0).await.unwrap();
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = node_from(pc_id, log, "PC").await;
     let thief_inv = pc.invite_approver(300).unwrap();
     let thief_id = Identity::generate();

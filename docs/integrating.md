@@ -76,8 +76,8 @@ it will come.
 | Published packages | no crates.io release, no Swift Package, no Android AAR on Maven; only [prototype builds](https://github.com/Walson-A/passer-core/releases) (XCFramework, `jniLibs` and bindings) | proper packages of `passer-ffi` for each platform |
 | An external security audit | the code was reviewed, not audited | required before 1.0 |
 | Approvals on a sleeping phone | an approval waits 60 s; a woken phone must show it in time | needs the app's notification handling, then real-device testing |
-| Streams beyond files | screens and audio need datagrams or timed frames | with the screen project |
-| A hosted relay and coordination service | self-hosting works today; a service for people who will not run a server does not exist yet | Passer's service |
+| Streams beyond files | screens and audio need datagrams or timed frames | not scheduled yet |
+| A hosted relay and coordination service | self-hosting works today; a service for people who will not run a server does not exist yet | none for now: [self-host](self-hosting.md) |
 | Documentation for integrators | this page, the crate docs, the tests and the CLI are all there is | API docs (`cargo doc`) and a sample app with the first release |
 
 ## Rules for anyone building on it

@@ -31,7 +31,7 @@ async fn spawn_node(identity: Identity, log: DeviceLog, name: &str) -> Node {
 /// PC founds the group; the phone joins with an invitation and gets a node of its own.
 async fn pc_and_phone() -> (Node, Node, String) {
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = spawn_node(pc_id, log, "PC").await;
 
     let invitation = pc.invite(300).unwrap();
@@ -97,7 +97,7 @@ async fn join_then_call_both_ways() {
 #[tokio::test]
 async fn invitation_cannot_be_reused() {
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = spawn_node(pc_id, log, "PC").await;
     let invitation = pc.invite(300).unwrap();
 
@@ -189,7 +189,7 @@ async fn removed_device_loses_access_and_learns_it() {
 #[tokio::test]
 async fn admission_hook_reports_the_same_code() {
     let pc_id = Arc::new(Identity::generate());
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let group = Arc::new(Group::new(log, None).unwrap());
     let bus = Arc::new(Bus::builder(group.clone()).build().unwrap());
     let seen = Arc::new(Mutex::new(None));
@@ -218,7 +218,7 @@ async fn admission_hook_reports_the_same_code() {
 #[tokio::test]
 async fn join_attempts_are_limited() {
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = spawn_node(pc_id, log, "PC").await;
     let invitation = pc.invite(300).unwrap();
     // Guesses with a forged secret: each is refused, and soon not even read.

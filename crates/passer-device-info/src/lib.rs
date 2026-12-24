@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn describes_kind_and_versions() {
-        let info = DeviceInfo::new("WALSON-HP").with_details(Details {
+        let info = DeviceInfo::new("LAPTOP").with_details(Details {
             kind: DeviceKind::Laptop,
             os_version: Some("10.0.26100".into()),
             app_version: None,

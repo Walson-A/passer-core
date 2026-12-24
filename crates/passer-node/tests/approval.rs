@@ -51,7 +51,7 @@ impl Prompter for Recording {
 /// The PC acts (it has the clipboard); `local` is its own user's answer, if any.
 async fn spawn_pc(local: Option<bool>) -> (Node, Identity) {
     let id = Arc::new(Identity::generate());
-    let log = DeviceLog::create(&id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&id, "Home", "PC", now_secs()).unwrap();
     let group = Arc::new(Group::new(log, None).unwrap());
     let prompter: Option<Arc<dyn Prompter>> =
         local.map(|a| Arc::new(AutoPrompter(a)) as Arc<dyn Prompter>);

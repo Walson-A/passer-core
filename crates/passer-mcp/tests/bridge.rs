@@ -16,7 +16,7 @@ use serde_json::json;
 /// The PC (with `device.info`) and the laptop that runs the bridge for agent "claude".
 async fn pc_and_laptop(grant: bool) -> (Arc<Node>, Arc<Node>) {
     let pc_id = Arc::new(Identity::generate());
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc_group = Arc::new(Group::new(log, None).unwrap());
     let pc_bus = Arc::new(
         Bus::builder(pc_group.clone())

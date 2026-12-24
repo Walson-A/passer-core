@@ -673,7 +673,7 @@ mod tests {
 
     fn group() -> (Identity, DeviceLog) {
         let founder = Identity::generate();
-        let log = DeviceLog::create(&founder, "Walson", "PC", 1).unwrap();
+        let log = DeviceLog::create(&founder, "Home", "PC", 1).unwrap();
         (founder, log)
     }
 
@@ -846,7 +846,7 @@ mod tests {
         assert_eq!(tampered.verify(), Err(MembershipError::BadSignature(1)));
 
         // 4. The server replaces the group with one it founded itself.
-        let other = DeviceLog::create(&server, "Walson", "PC", 1).unwrap();
+        let other = DeviceLog::create(&server, "Home", "PC", 1).unwrap();
         assert_eq!(log.accept_update(&other), Err(MembershipError::OtherGroup));
     }
 

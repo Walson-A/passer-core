@@ -108,7 +108,7 @@ async fn phone_joins_and_reads_the_pc_clipboard_after_approval() {
 
     // The PC: creates the group, implements clipboard.read, asks its user.
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     let clipboard = Arc::new(Clipboard(Mutex::default()));
     pc.add_capabilities(vec![clipboard_spec()], clipboard.clone());
     let sheet = Arc::new(Sheet(true, Mutex::default()));
@@ -123,7 +123,7 @@ async fn phone_joins_and_reads_the_pc_clipboard_after_approval() {
         .join(invite.link, "iPhone".into(), NetworkKind::LocalOnly)
         .await
         .unwrap();
-    assert_eq!(joined.group_name, "Walson");
+    assert_eq!(joined.group_name, "Home");
     assert_eq!(joined.sas.len(), 6);
     phone.start(NetworkKind::LocalOnly, None).await.unwrap();
     let pc_addr = pc.addresses().await.unwrap().remove(0);
@@ -166,7 +166,7 @@ async fn phone_joins_and_reads_the_pc_clipboard_after_approval() {
 async fn a_refusal_reaches_the_app_as_a_typed_error() {
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     pc.add_capabilities(
         vec![clipboard_spec()],
         Arc::new(Clipboard(Mutex::default())),
@@ -207,7 +207,7 @@ async fn a_refusal_reaches_the_app_as_a_typed_error() {
 async fn calls_before_start_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     assert!(matches!(
         pc.invite(5, false).await,
         Err(PasserError::NotStarted)
@@ -230,12 +230,12 @@ impl passer_ffi::AdmissionListener for Admissions {
 async fn the_inviting_app_is_told_who_joined_with_the_same_code() {
     let dir = tempfile::tempdir().unwrap();
     let pc = PasserDevice::open_on_desktop(dir.path().join("pc")).unwrap();
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     let seen = Arc::new(Admissions(Mutex::default()));
     pc.set_admission_listener(seen.clone());
     pc.start(NetworkKind::LocalOnly, None).await.unwrap();
     assert!(pc.is_running().await);
-    assert_eq!(pc.group_name().as_deref(), Some("Walson"));
+    assert_eq!(pc.group_name().as_deref(), Some("Home"));
 
     let invite = pc.invite(5, false).await.unwrap();
     let phone = device(&dir, "phone", Arc::default());
@@ -256,7 +256,7 @@ async fn members_describe_themselves_and_both_sides_keep_a_journal() {
 
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     pc.set_device_details(
         DeviceKind::Laptop,
         Some("10.0.26100".into()),
@@ -420,7 +420,7 @@ async fn files_go_both_ways_whole_or_not_at_all() {
     std::fs::write(&source, &data).unwrap();
 
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     let kept = dir.path().join("kept.mp4");
     pc.add_capabilities(
         vec![
@@ -575,7 +575,7 @@ impl passer_ffi::passer_bus::Indicator for Hud {
 async fn rust_hosts_add_stream_modules_and_open_streams() {
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     pc.add_module(Arc::new(Echo));
     let hud = Arc::new(Hud::default());
     pc.set_indicator(hud.clone());
@@ -584,7 +584,7 @@ async fn rust_hosts_add_stream_modules_and_open_streams() {
     let invite = pc.invite(5, false).await.unwrap();
     let viewer = device(&dir, "viewer", Arc::default());
     viewer
-        .join(invite.link, "Atlas".into(), NetworkKind::LocalOnly)
+        .join(invite.link, "Viewer".into(), NetworkKind::LocalOnly)
         .await
         .unwrap();
     viewer.start(NetworkKind::LocalOnly, None).await.unwrap();
@@ -594,7 +594,7 @@ async fn rust_hosts_add_stream_modules_and_open_streams() {
         .unwrap();
     assert_eq!(
         pc.member_name(&viewer.device_id()).as_deref(),
-        Some("Atlas")
+        Some("Viewer")
     );
 
     let mut open = viewer
@@ -619,7 +619,7 @@ async fn rust_hosts_add_stream_modules_and_open_streams() {
     let invite = bare.invite(5, false).await.unwrap();
     let other = device(&dir, "other", Arc::default());
     other
-        .join(invite.link, "Atlas".into(), NetworkKind::LocalOnly)
+        .join(invite.link, "Viewer".into(), NetworkKind::LocalOnly)
         .await
         .unwrap();
     other.start(NetworkKind::LocalOnly, None).await.unwrap();
@@ -645,7 +645,7 @@ async fn rust_hosts_add_stream_modules_and_open_streams() {
 async fn a_rule_change_applies_without_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     pc.start(NetworkKind::LocalOnly, None).await.unwrap();
     let invite = pc.invite(5, false).await.unwrap();
     let phone = device(&dir, "phone", Arc::default());
@@ -702,7 +702,7 @@ impl passer_ffi::StreamSink for Collect {
 async fn apps_stream_bytes_both_ways_through_callbacks() {
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     pc.add_module(Arc::new(Echo));
     pc.set_indicator(Arc::new(Hud::default()));
     pc.start(NetworkKind::LocalOnly, None).await.unwrap();
@@ -894,18 +894,18 @@ async fn approvers_adding_devices_on_their_own_end_up_in_one_family() {
     };
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     pc.start(local(), None).await.unwrap();
     let phone = device(&dir, "phone", Arc::default());
     let link = pc.invite(5, true).await.unwrap().link;
     phone.join(link, "iPhone".into(), local()).await.unwrap();
     phone.start(local(), None).await.unwrap();
 
-    // The PC adds Atlas; the phone, on its own, adds the laptop.
-    let atlas = device(&dir, "atlas", Arc::default());
+    // The PC adds a tablet; the phone, on its own, adds the laptop.
+    let tablet = device(&dir, "tablet", Arc::default());
     let link = pc.invite(5, false).await.unwrap().link;
-    atlas
-        .join(link, "Atlas iPhone".into(), local())
+    tablet
+        .join(link, "Android tablet".into(), local())
         .await
         .unwrap();
     let laptop = device(&dir, "laptop", Arc::default());
@@ -913,13 +913,13 @@ async fn approvers_adding_devices_on_their_own_end_up_in_one_family() {
     laptop.join(link, "Laptop".into(), local()).await.unwrap();
     assert_eq!(
         names(&pc),
-        ["Atlas iPhone", "PC", "iPhone"],
+        ["Android tablet", "PC", "iPhone"],
         "the PC never heard of the laptop"
     );
     assert_eq!(
         names(&phone),
         ["Laptop", "PC", "iPhone"],
-        "the phone never heard of Atlas"
+        "the phone never heard of the tablet"
     );
 
     let pc_addr = pc.addresses().await.unwrap().remove(0);
@@ -933,7 +933,7 @@ async fn approvers_adding_devices_on_their_own_end_up_in_one_family() {
     // laptop again on it. Then the PC refreshes and learns about the laptop.
     phone.refresh_members().await.unwrap();
     pc.refresh_members().await.unwrap();
-    let all = ["Atlas iPhone", "Laptop", "PC", "iPhone"];
+    let all = ["Android tablet", "Laptop", "PC", "iPhone"];
     assert_eq!(names(&phone), all);
     assert_eq!(names(&pc), all);
 
@@ -957,7 +957,7 @@ async fn approvers_adding_devices_on_their_own_end_up_in_one_family() {
 async fn a_member_that_calls_counts_as_seen() {
     let dir = tempfile::tempdir().unwrap();
     let pc = device(&dir, "pc", Arc::default());
-    pc.create_group("Walson".into(), "PC".into()).unwrap();
+    pc.create_group("Home".into(), "PC".into()).unwrap();
     pc.start(NetworkKind::LocalOnly, None).await.unwrap();
     let phone = device(&dir, "phone", Arc::default());
     let link = pc.invite(5, false).await.unwrap().link;

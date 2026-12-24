@@ -182,8 +182,8 @@ The bindings expose a single object, `PasserDevice`. Prototype builds for phones
 | [`passer-push`](crates/passer-push) | server: wakes sleeping phones |
 | [`passer-cli`](crates/passer-cli) | the `passer-core` command |
 
-Screen sharing and remote control are left out on purpose and belong to a separate project.
-So do accounts, billing and the hosted service.
+Screen sharing and remote control are left out on purpose: an app can build them on top, as
+modules. There are no accounts and no hosted service.
 
 ## Documentation
 
