@@ -795,9 +795,7 @@ impl passer_ffi::AppIndicator for Bar {
 async fn apps_serve_their_own_streams_until_the_session_ends() {
     let dir = tempfile::tempdir().unwrap();
     let tablet = device(&dir, "tablet", Arc::default());
-    tablet
-        .create_group("Walson".into(), "Tablet".into())
-        .unwrap();
+    tablet.create_group("Home".into(), "Tablet".into()).unwrap();
     let spec = |name: &str| CapabilitySpec {
         name: name.into(),
         indicator_required: true,
