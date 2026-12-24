@@ -86,7 +86,7 @@ async fn a_pc_wakes_a_sleeping_iphone() {
         .unwrap();
 
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = node(pc_id, log).await;
     let phone_id = Identity::generate();
     let (log, _) = join(

@@ -7,7 +7,7 @@ of the whole depends on it.* Anything else is a module, often in its own reposit
 
 ```text
  Bridges     MCP · app intents · CLI
- Modules     device-info · files (here) · clipboard (Passer) · screen (separate project)
+ Modules     device-info · files (here) · clipboard · screen (in apps or their own repositories)
  L3 Bus      declare · validate · policy · approve · indicator · lease · journal
  L2 Node     iroh endpoint (key = device), ALPNs: bus / log / join
  L1 Members  signed device log · invitations · revocation
@@ -156,8 +156,8 @@ vendor runs). It never learns why.
 - What the server sees: the group's public keys and device names, IP addresses, online
   times. Never content. A relay (`iroh-relay`, a standard n0 binary) is deployed next to it.
 
-The same crate serves Passer's hosted service (many groups) and a self-hosted engine (one
-group). Accounts, quotas, billing and abuse handling belong to the hosted service, not here.
+One server can hold a single group or many. Accounts, quotas, billing and abuse handling, which
+a hosted service would need, are out of scope.
 
 ## MCP bridge (`passer-mcp`)
 
@@ -173,8 +173,6 @@ pinned to the bridge device.
 
 ## Planned next
 
-- Video and audio stay WebRTC in the screen project, with the bus for identity,
-  permission and signalling.
 - A hardware-bound root key (Secure Enclave, TPM) signing a rotatable transport key.
 - Push of log updates (today: pull with `sync`).
 - Freezing the wire protocol and the `passer-ffi` surface for 1.0.

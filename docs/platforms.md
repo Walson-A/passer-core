@@ -1,6 +1,6 @@
 # Platforms
 
-passer-core is a library, not an app. People install **an app** (Passer, Atlas…) on each of
+passer-core is a library, not an app. People install **an app** on each of
 their devices, and the app embeds the core. The same Rust code runs everywhere; only the
 thin layer that talks to the operating system differs.
 

@@ -2,8 +2,8 @@
 //! stream: what the caller sends goes to the command's stdin, what the command writes on
 //! stdout goes back to the caller.
 //!
-//! It exists for helpers such as a screen-sharing tool (`vasistas share`), which speak
-//! their own protocol over stdio. The safety rules:
+//! It exists for helpers such as a screen-sharing tool, which speak their own
+//! protocol over stdio. The safety rules:
 //!
 //! - **The host fixes the command and its arguments.** The caller cannot change them; its
 //!   JSON input is not passed to the command at all.

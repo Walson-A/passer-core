@@ -14,8 +14,7 @@
 //! log, IP addresses, and when devices come online. A relay (`iroh-relay`) is deployed
 //! next to it; it is a separate, standard binary.
 //!
-//! The same server runs as Passer's hosted service (many groups) or inside a self-hosted
-//! Atlas engine (one group).
+//! One server can hold a single group (self-hosted, for one person) or many.
 
 #![warn(missing_docs)]
 

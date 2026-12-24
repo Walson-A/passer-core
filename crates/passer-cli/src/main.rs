@@ -1,7 +1,7 @@
 //! `passer-core`: a device on the command line, for trying the core without an app.
 //!
 //! ```text
-//! passer-core init --group Walson --name PC       # on the first device
+//! passer-core init --group Home --name PC       # on the first device
 //! passer-core serve --invite                       # prints a one-time join link
 //! passer-core join '<link>' --name Laptop          # on the second device
 //! passer-core serve                                # on the second device, too

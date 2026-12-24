@@ -373,7 +373,7 @@ mod tests {
 
     fn setup() -> (Identity, DeviceLog, Invitation, InvitationBook) {
         let pc = Identity::generate();
-        let log = DeviceLog::create(&pc, "Walson", "PC", 100).unwrap();
+        let log = DeviceLog::create(&pc, "Home", "PC", 100).unwrap();
         let inv = Invitation::new(
             log.group_id().unwrap(),
             pc.id(),

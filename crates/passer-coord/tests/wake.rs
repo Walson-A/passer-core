@@ -37,7 +37,7 @@ async fn members_wake_members_and_nobody_else() {
         .unwrap();
 
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = node_from(pc_id, log).await;
     let phone_id = Identity::generate();
     let (log, _) = join(

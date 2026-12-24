@@ -216,7 +216,7 @@ pub enum Network {
     #[doc(hidden)]
     InsecureTestRelay(iroh::RelayUrl),
     /// n0's public relays and address lookup. **Development only**: n0 reserves them for
-    /// development and hobby use, without guarantees. Production uses Passer's own relays.
+    /// development and hobby use, without guarantees. In production, run your own relay (`Relay`).
     N0Dev,
 }
 

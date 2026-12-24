@@ -116,7 +116,7 @@ async fn spawn(identity: Identity, log: DeviceLog, policy: Policy) -> Node {
 
 async fn pc_and_phone(pc_policy: Policy) -> (Node, Node) {
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = spawn(pc_id, log, pc_policy).await;
     let invitation = Invitation::parse_link(&pc.invite(300).unwrap().to_link()).unwrap();
     let phone_id = Identity::generate();

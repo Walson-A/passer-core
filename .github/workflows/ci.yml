@@ -25,7 +25,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
-    # The desktop platforms Passer ships on.
+    # The desktop platforms the library supports.
     strategy:
       fail-fast: false
       matrix:

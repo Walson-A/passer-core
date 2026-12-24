@@ -128,7 +128,7 @@ async fn only_the_known_placeholders_are_filled() {
             &["args", "--viewer={caller_name}", "{caller_id}", "{input}"],
             true,
         )],
-        "WALSON-HP",
+        "LAPTOP",
         Some(Arc::default()),
     );
     let id = me.device.to_string();
@@ -159,7 +159,7 @@ async fn only_the_known_placeholders_are_filled() {
         .collect();
     assert_eq!(
         lines,
-        vec!["--viewer=WALSON-HP".to_owned(), id, "{input}".to_owned()]
+        vec!["--viewer=LAPTOP".to_owned(), id, "{input}".to_owned()]
     );
     assert!(matches!(run.await.unwrap(), Response::Ok { .. }));
 }

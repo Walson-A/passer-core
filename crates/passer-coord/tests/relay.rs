@@ -39,7 +39,7 @@ async fn join_and_call_through_a_self_hosted_relay() {
     let network = Network::InsecureTestRelay(relay_url.clone());
 
     let pc_id = Identity::generate();
-    let log = DeviceLog::create(&pc_id, "Walson", "PC", now_secs()).unwrap();
+    let log = DeviceLog::create(&pc_id, "Home", "PC", now_secs()).unwrap();
     let pc = node(pc_id, log, network.clone()).await;
     tokio::time::timeout(T, pc.endpoint().online())
         .await
