@@ -1,0 +1,8 @@
+# Names that Kotlin cannot take: every object already has a `close()` that frees it, and
+# every exception a `message`.
+[bindings.kotlin.rename]
+"StreamHandle.close" = "finish"
+"PasserError.Storage.message" = "detail"
+"PasserError.Invalid.message" = "detail"
+"PasserError.Network.message" = "detail"
+"PasserError.Refused.message" = "detail"

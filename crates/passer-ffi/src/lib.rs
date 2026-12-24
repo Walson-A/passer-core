@@ -41,7 +41,9 @@ pub use passer_node::OpenStream;
 use passer_node::approval::{ApprovalModule, ApprovalPrompt, Prompter, RemoteApprover};
 use passer_node::{Group, Network, Node, NodeOptions, now_secs};
 use serde_json::Value;
-pub use streams::{StreamHandle, StreamSink};
+pub use streams::{
+    AppIndicator, IndicatedSession, ServedStream, StreamHandle, StreamServer, StreamSink,
+};
 
 uniffi::setup_scaffolding!();
 
@@ -439,6 +441,83 @@ impl KeyStore for VaultStore {
     }
 }
 
+fn capability_of(s: &CapabilitySpec, stream: bool) -> Capability {
+    let mut cap = Capability::call(
+        &s.name,
+        &s.title,
+        &s.description,
+        s.effect.into(),
+        serde_json::from_str(&s.input_schema_json).unwrap_or(Value::Null),
+    );
+    cap.target_kind = s.target_kind.clone();
+    if s.indicator_required {
+        cap.indicator = IndicatorRequirement::Required;
+    }
+    if stream {
+        cap.mode = Mode::Stream;
+    }
+    cap
+}
+
+fn caller_of(group: &Group, ctx: &Ctx) -> CallerInfo {
+    CallerInfo {
+        device_id: ctx.subject.device.to_string(),
+        device_name: name_of(group, &ctx.subject.device),
+        agent: ctx.subject.agent.clone(),
+    }
+}
+
+fn handler_json(out: &str) -> Result<Value, ModuleError> {
+    serde_json::from_str(out)
+        .map_err(|e| ModuleError::Failed(format!("the handler returned invalid JSON: {e}")))
+}
+
+/// Raw stream capabilities, served by the app.
+struct ForeignStreams {
+    specs: Vec<CapabilitySpec>,
+    server: Arc<dyn StreamServer>,
+    group: Arc<Group>,
+}
+
+#[async_trait]
+impl Module for ForeignStreams {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            module: "app-streams".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            capabilities: self.specs.iter().map(|s| capability_of(s, true)).collect(),
+        }
+    }
+
+    async fn invoke(&self, _: Ctx, capability: &str, _: Value) -> Result<Value, ModuleError> {
+        Err(ModuleError::Unsupported(capability.to_owned()))
+    }
+
+    async fn invoke_stream(
+        &self,
+        ctx: Ctx,
+        capability: &str,
+        input: Value,
+        io: StreamIo,
+    ) -> Result<Value, ModuleError> {
+        let stream = ServedStream::new(io);
+        // The bus drops this future when the session ends: the guard goes with it.
+        let _end = stream.end_on_drop();
+        let out = self
+            .server
+            .serve(
+                capability.to_owned(),
+                ctx.target.clone(),
+                input.to_string(),
+                caller_of(&self.group, &ctx),
+                stream.clone(),
+            )
+            .await
+            .map_err(|e| ModuleError::Failed(e.to_string()))?;
+        handler_json(&out)
+    }
+}
+
 struct ForeignModule {
     specs: Vec<CapabilitySpec>,
     handler: Arc<dyn CapabilityHandler>,
@@ -447,44 +526,17 @@ struct ForeignModule {
     incoming: PathBuf,
 }
 
-impl ForeignModule {
-    fn caller(&self, ctx: &Ctx) -> CallerInfo {
-        CallerInfo {
-            device_id: ctx.subject.device.to_string(),
-            device_name: name_of(&self.group, &ctx.subject.device),
-            agent: ctx.subject.agent.clone(),
-        }
-    }
-}
-
 #[async_trait]
 impl Module for ForeignModule {
     fn manifest(&self) -> Manifest {
-        let capabilities = self
-            .specs
-            .iter()
-            .map(|s| {
-                let mut cap = Capability::call(
-                    &s.name,
-                    &s.title,
-                    &s.description,
-                    s.effect.into(),
-                    serde_json::from_str(&s.input_schema_json).unwrap_or(Value::Null),
-                );
-                cap.target_kind = s.target_kind.clone();
-                if s.indicator_required {
-                    cap.indicator = IndicatorRequirement::Required;
-                }
-                if s.stream.is_some() {
-                    cap.mode = Mode::Stream;
-                }
-                cap
-            })
-            .collect();
         Manifest {
             module: "app".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            capabilities,
+            capabilities: self
+                .specs
+                .iter()
+                .map(|s| capability_of(s, s.stream.is_some()))
+                .collect(),
         }
     }
 
@@ -504,7 +556,7 @@ impl Module for ForeignModule {
             capability.to_owned(),
             ctx.target.clone(),
             input.to_string(),
-            self.caller(&ctx),
+            caller_of(&self.group, &ctx),
         );
         match spec.stream {
             Some(StreamKind::Upload) => {
@@ -512,9 +564,7 @@ impl Module for ForeignModule {
                 let out = files::receive(io, &self.incoming, max, &self.handler, call)
                     .await
                     .map_err(ModuleError::Failed)?;
-                serde_json::from_str(&out).map_err(|e| {
-                    ModuleError::Failed(format!("the handler returned invalid JSON: {e}"))
-                })
+                handler_json(&out)
             }
             Some(StreamKind::Download) => {
                 let bytes = files::provide(io, &self.handler, call)
@@ -527,7 +577,7 @@ impl Module for ForeignModule {
     }
 
     async fn invoke(&self, ctx: Ctx, capability: &str, input: Value) -> Result<Value, ModuleError> {
-        let caller = self.caller(&ctx);
+        let caller = caller_of(&self.group, &ctx);
         let out = self
             .handler
             .invoke(
@@ -538,8 +588,7 @@ impl Module for ForeignModule {
             )
             .await
             .map_err(|e| ModuleError::Failed(e.to_string()))?;
-        serde_json::from_str(&out)
-            .map_err(|e| ModuleError::Failed(format!("the handler returned invalid JSON: {e}")))
+        handler_json(&out)
     }
 }
 
@@ -606,12 +655,16 @@ struct Running {
 /// Capabilities declared by the app, and the handler that runs them.
 type AppModule = (Vec<CapabilitySpec>, Arc<dyn CapabilityHandler>);
 
+/// Raw stream capabilities declared by the app, and what serves them.
+type AppStreams = (Vec<CapabilitySpec>, Arc<dyn StreamServer>);
+
 /// This device, as an app sees it.
 #[derive(uniffi::Object)]
 pub struct PasserDevice {
     home: PathBuf,
     identity: Arc<Identity>,
     modules: Mutex<Vec<AppModule>>,
+    streams: Mutex<Vec<AppStreams>>,
     prompter: Mutex<Option<Arc<dyn ApprovalPrompter>>>,
     admissions: Mutex<Option<Arc<dyn AdmissionListener>>>,
     details: Mutex<passer_device_info::Details>,
@@ -715,6 +768,7 @@ impl PasserDevice {
             home,
             identity: Arc::new(identity),
             modules: Mutex::default(),
+            streams: Mutex::default(),
             prompter: Mutex::default(),
             admissions: Mutex::default(),
             details: Mutex::default(),
@@ -1078,6 +1132,26 @@ impl PasserDevice {
             .push((specs, handler));
     }
 
+    /// Declares raw stream capabilities this app serves (its screen, a microphone...),
+    /// opened by others with [`PasserDevice::connect_stream`]. `stream` and `max_bytes` of
+    /// the specs do not apply. Call once, before `start`.
+    pub fn add_stream_capabilities(
+        &self,
+        specs: Vec<CapabilitySpec>,
+        server: Arc<dyn StreamServer>,
+    ) {
+        self.streams
+            .lock()
+            .expect("streams lock")
+            .push((specs, server));
+    }
+
+    /// The app's visible sign that a capability is running. Without one, capabilities that
+    /// require an indicator refuse to run. Call before `start`.
+    pub fn set_app_indicator(&self, indicator: Arc<dyn AppIndicator>) {
+        self.set_indicator(Arc::new(streams::ForeignIndicator(indicator)));
+    }
+
     /// Who to tell when a device joins through this device's invitations. Call before
     /// `start`.
     pub fn set_admission_listener(&self, listener: Arc<dyn AdmissionListener>) {
@@ -1146,6 +1220,13 @@ impl PasserDevice {
                 handler: handler.clone(),
                 group: group.clone(),
                 incoming: self.home.join("incoming"),
+            }));
+        }
+        for (specs, server) in self.streams.lock().expect("streams lock").iter() {
+            builder = builder.module(Arc::new(ForeignStreams {
+                specs: specs.clone(),
+                server: server.clone(),
+                group: group.clone(),
             }));
         }
         for module in self.rust_modules.lock().expect("modules lock").iter() {
