@@ -19,7 +19,7 @@ use crate::{BUS_ALPN, CLOSE_NOT_MEMBER};
 const IDLE: Duration = Duration::from_secs(30);
 /// On a connection that was already open, a peer that sends nothing at all for this long
 /// has probably restarted or moved: QUIC alone takes half a minute to notice.
-const SILENT: Duration = Duration::from_secs(3);
+const SILENT: Duration = Duration::from_secs(5);
 
 struct Link {
     conn: Connection,
@@ -135,6 +135,10 @@ impl Links {
             && stale != Some(link.conn.stable_id())
         {
             return Ok((LinkGuard::new(link), true));
+        }
+        if let Some(link) = open.take() {
+            // While a dead connection lingers, a new one is sent down the same dead path.
+            link.conn.close(0u32.into(), b"silent");
         }
         let conn = endpoint
             .connect(peer, BUS_ALPN)

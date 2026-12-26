@@ -1025,6 +1025,10 @@ async fn a_pc_that_cannot_scan_shows_a_code() {
     assert_eq!(joined.group_name, "Home");
     assert_eq!(*codes.0.lock().unwrap(), [format!("PC {}", joined.sas)]);
     assert!(pc.has_group());
+    // It remembers where the approver was: nobody had to give it an address.
+    pc.start(NetworkKind::LocalOnly, None).await.unwrap();
+    let described = pc.call("iPhone".into(), "device.info".into(), "{}".into());
+    assert!(described.await.unwrap().contains("iPhone"));
     assert!(matches!(
         pc.offer_to_join(5, NetworkKind::LocalOnly).await,
         Err(PasserError::AlreadyInGroup)

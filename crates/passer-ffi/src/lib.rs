@@ -973,11 +973,7 @@ impl PasserDevice {
         )
         .await
         .map_err(PasserError::network)?;
-        let group = Group::new(log, Some(self.group_path())).map_err(PasserError::storage)?;
-        Ok(JoinResult {
-            group_name: group.membership().name,
-            sas,
-        })
+        joining::settle(&self.home, self.group_path(), log, sas, invitation)
     }
 
     /// Joins a group without scanning anything: shows a code for an approver to scan. Show
@@ -997,6 +993,7 @@ impl PasserDevice {
         Ok(JoinOffer::new(
             pending,
             self.identity.clone(),
+            self.home.clone(),
             self.group_path(),
         ))
     }
@@ -1283,6 +1280,7 @@ impl PasserDevice {
                 .await
                 .map_err(PasserError::network)?,
         );
+        joining::recall_inviter(&self.home, node.peers());
         let sync_loop = coord.clone().map(|server| {
             passer_coord::spawn_sync_loop_with(
                 node.clone(),

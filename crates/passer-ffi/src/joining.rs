@@ -1,13 +1,68 @@
 //! Joining when this device cannot scan: it shows a code instead.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use passer_identity::Identity;
-use passer_node::{Group, PendingOffer};
+use passer_membership::DeviceLog;
+use passer_membership::pairing::Invitation;
+use passer_node::{Group, PeerBook, PendingOffer, reach};
+use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::{JoinResult, PasserError};
+
+/// Where the device that invited this one was, so that it is found again after a restart
+/// even without a coordination server or address lookup.
+#[derive(Serialize, Deserialize)]
+struct Inviter {
+    device: String,
+    addrs: Vec<String>,
+    relay: Option<String>,
+}
+
+fn inviter_path(home: &Path) -> PathBuf {
+    home.join("inviter.json")
+}
+
+/// Keeps the group this device has just joined.
+pub(crate) fn settle(
+    home: &Path,
+    group_path: PathBuf,
+    log: DeviceLog,
+    sas: String,
+    invitation: Invitation,
+) -> Result<JoinResult, PasserError> {
+    let group = Group::new(log, Some(group_path)).map_err(PasserError::storage)?;
+    let inviter = Inviter {
+        device: invitation.inviter.to_string(),
+        addrs: invitation.addrs,
+        relay: invitation.relay,
+    };
+    // Only a hint: the group is joined either way.
+    if let Err(e) = serde_json::to_vec(&inviter)
+        .map_err(std::io::Error::from)
+        .and_then(|json| std::fs::write(inviter_path(home), json))
+    {
+        tracing::warn!("the inviter's address was not kept: {e}");
+    }
+    Ok(JoinResult {
+        group_name: group.membership().name,
+        sas,
+    })
+}
+
+/// Tells a starting node where the inviter was.
+pub(crate) fn recall_inviter(home: &Path, peers: &PeerBook) {
+    let Ok(json) = std::fs::read(inviter_path(home)) else {
+        return;
+    };
+    if let Ok(inviter) = serde_json::from_slice::<Inviter>(&json)
+        && let Ok(device) = inviter.device.parse()
+    {
+        peers.remember(reach(device, &inviter.addrs, inviter.relay.as_deref()));
+    }
+}
 
 /// A code this device shows, waiting for an approver to scan it. From
 /// [`crate::PasserDevice::offer_to_join`].
@@ -17,6 +72,7 @@ pub struct JoinOffer {
     expires_at: u64,
     pending: Mutex<Option<PendingOffer>>,
     identity: Arc<Identity>,
+    home: PathBuf,
     group_path: PathBuf,
     cancelled: watch::Sender<bool>,
 }
@@ -25,6 +81,7 @@ impl JoinOffer {
     pub(crate) fn new(
         pending: PendingOffer,
         identity: Arc<Identity>,
+        home: PathBuf,
         group_path: PathBuf,
     ) -> Arc<Self> {
         let offer = pending.offer();
@@ -33,6 +90,7 @@ impl JoinOffer {
             expires_at: offer.expires_at,
             pending: Mutex::new(Some(pending)),
             identity,
+            home,
             group_path,
             cancelled: watch::channel(false).0,
         })
@@ -60,17 +118,13 @@ impl JoinOffer {
             message: "this code is no longer waiting".into(),
         })?;
         let mut cancelled = self.cancelled.subscribe();
-        let (log, sas, _) = tokio::select! {
+        let (log, sas, invitation) = tokio::select! {
             joined = pending.wait(&self.identity, &device_name) => {
                 joined.map_err(PasserError::network)?
             }
             _ = cancelled.wait_for(|c| *c) => return Err(PasserError::Cancelled),
         };
-        let group = Group::new(log, Some(self.group_path.clone())).map_err(PasserError::storage)?;
-        Ok(JoinResult {
-            group_name: group.membership().name,
-            sas,
-        })
+        settle(&self.home, self.group_path.clone(), log, sas, invitation)
     }
 
     /// Stops waiting: the code no longer works.
