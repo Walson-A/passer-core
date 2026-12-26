@@ -7,6 +7,8 @@
 //!   through the [`Bus`] (membership again, schema, policy, approval, lease, journal).
 //! - [`LOG_ALPN`]: a member fetches the current device log, to learn about additions and
 //!   removals. The receiver accepts it only as a signed extension of what it has.
+//! - [`OFFER_ALPN`]: a new device that cannot scan waits for an approver's invitation
+//!   ([`PendingOffer`]). A [`Node`] never listens on it.
 //! - [`JOIN_ALPN`]: a new device redeems an invitation. This is the only protocol a
 //!   non-member may use, and it does nothing without a valid one-time secret.
 //!
@@ -18,6 +20,10 @@
 pub mod approval;
 pub mod frame;
 pub mod limit;
+mod links;
+mod offer;
+
+pub use offer::PendingOffer;
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -31,7 +37,7 @@ use iroh::{Endpoint, EndpointAddr};
 use passer_bus::stream::{self, Chunk, StreamIo};
 use passer_bus::{Bus, MembershipView, Mode, Request, Response, Subject};
 use passer_identity::{DeviceId, Identity};
-use passer_membership::pairing::{Invitation, InvitationBook, JoinRequest};
+use passer_membership::pairing::{Invitation, InvitationBook, JoinRequest, Offer};
 use passer_membership::{DeviceLog, Membership, Op, Preferred};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +50,9 @@ pub const LOG_ALPN: &[u8] = b"passer-core/log/1";
 /// ALPN for redeeming an invitation; open to non-members, but read only while an
 /// invitation is pending.
 pub const JOIN_ALPN: &[u8] = b"passer-core/join/1";
+
+/// ALPN for answering an offer: spoken only by a new device waiting to be invited.
+pub const OFFER_ALPN: &[u8] = b"passer-core/offer/1";
 
 /// QUIC close code sent to a device that is not (or no longer) a member.
 const CLOSE_NOT_MEMBER: u32 = 403;
@@ -265,6 +274,20 @@ fn dialable_addr(endpoint: &Endpoint) -> EndpointAddr {
     addr
 }
 
+/// Where a scanned link says a device is. What cannot be read is skipped.
+pub fn reach(device: DeviceId, addrs: &[String], relay: Option<&str>) -> EndpointAddr {
+    let mut addr = EndpointAddr::new(device);
+    for a in addrs {
+        if let Ok(sock) = a.parse::<SocketAddr>() {
+            addr = addr.with_ip_addr(sock);
+        }
+    }
+    if let Some(url) = relay.and_then(|u| u.parse::<iroh::RelayUrl>().ok()) {
+        addr = addr.with_relay_url(url);
+    }
+    addr
+}
+
 // ---------------------------------------------------------------------------------------
 // Protocol handlers
 // ---------------------------------------------------------------------------------------
@@ -392,13 +415,12 @@ async fn serve_stream(
             }
         }
     });
-    // Module to network, while the module runs.
+    // Module to network, while the module runs. When the caller no longer reads, the
+    // module's next send fails, so that it can stop.
     let writer = async move {
         let mut ok = opened;
-        while let Some(bytes) = from_module.recv().await {
-            if ok && write_chunk(&mut send, &bytes).await.is_err() {
-                ok = false;
-            }
+        while ok && let Some(bytes) = from_module.recv().await {
+            ok = write_chunk(&mut send, &bytes).await.is_ok();
         }
         (send, ok)
     };
@@ -406,6 +428,15 @@ async fn serve_stream(
     reader.abort();
     if ok && write_end(&mut send).await.is_ok() && write_frame(&mut send, &response).await.is_ok() {
         let _ = send.finish();
+    }
+}
+
+/// Stops a task when its owner goes away.
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -559,17 +590,18 @@ impl ProtocolHandler for JoinProtocol {
 // Node
 // ---------------------------------------------------------------------------------------
 
-/// Known direct addresses of other devices. Filled from invitations, explicit addresses
+/// Known addresses and relays of other devices. Filled from invitations, explicit addresses
 /// and (later) the coordination server; without an entry, address lookup is used.
 #[derive(Clone, Default)]
 pub struct PeerBook(Arc<RwLock<HashMap<DeviceId, EndpointAddr>>>);
 
 impl PeerBook {
     /// Adds addresses for a device, keeping the ones already known (at most 8, newest
-    /// first), so that a bad hint cannot erase a good one.
+    /// first, and the last relay), so that a bad hint cannot erase a good one.
     pub fn remember(&self, addr: EndpointAddr) {
         let new: Vec<SocketAddr> = addr.ip_addrs().copied().collect();
-        if new.is_empty() {
+        let mut relay = addr.relay_urls().next().cloned();
+        if new.is_empty() && relay.is_none() {
             return;
         }
         let mut map = self.0.write().expect("peers lock");
@@ -580,11 +612,15 @@ impl PeerBook {
                     merged.push(*a);
                 }
             }
+            relay = relay.or_else(|| old.relay_urls().next().cloned());
         }
         merged.truncate(8);
         let mut entry = EndpointAddr::new(addr.id);
         for a in merged {
             entry = entry.with_ip_addr(a);
+        }
+        if let Some(relay) = relay {
+            entry = entry.with_relay_url(relay);
         }
         map.insert(addr.id, entry);
     }
@@ -652,6 +688,7 @@ pub struct Node {
     book: Arc<Mutex<InvitationBook>>,
     peers: PeerBook,
     connections: Connections,
+    links: links::Links,
     router: Router,
 }
 
@@ -717,6 +754,7 @@ impl Node {
             book,
             peers,
             connections,
+            links: links::Links::default(),
             router,
         })
     }
@@ -797,7 +835,23 @@ impl Node {
         call_peer(self.endpoint(), self.peers.addr_of(&peer.id), request).await
     }
 
-    /// Opens a stream capability on another member. `Err(response)` inside is the
+    /// Answers the [`Offer`] shown by a device that cannot scan: sends it an invitation,
+    /// which it redeems at once ([`NodeOptions::on_admitted`] then gives the code to
+    /// compare). Only an approver may answer.
+    pub async fn answer_offer(&self, offer: &Offer, approver: bool) -> anyhow::Result<()> {
+        if offer.expires_at <= now_secs() {
+            bail!("the offer has expired");
+        }
+        let invitation = self.invite_with(offer::ANSWER_TTL_SECS, approver)?;
+        let sent = offer::send_answer(self.endpoint(), offer, &invitation).await;
+        if sent.is_err() {
+            self.book.lock().expect("book lock").withdraw(&invitation);
+        }
+        sent
+    }
+
+    /// Opens a stream capability on another member. Streams to one member share a
+    /// connection, kept open for a moment after the last one ends. `Err(response)` inside is the
     /// target's refusal (not a member, denied, approval timeout...).
     pub async fn open_stream(
         &self,
@@ -809,24 +863,20 @@ impl Node {
             bail!("{} is not a member of this group", peer.id.fmt_short());
         }
         self.peers.remember(peer.clone());
-        let conn = self
-            .endpoint()
-            .connect(self.peers.addr_of(&peer.id), BUS_ALPN)
-            .await
-            .map_err(|e| anyhow!("connecting: {e}"))?;
-        let (mut send, mut recv) = conn
-            .open_bi()
-            .await
-            .map_err(|e| anyhow!("opening a stream: {e}"))?;
         let request = Request {
             stream: true,
             ..request
         };
-        write_frame(&mut send, &request).await?;
-        // The target may be waiting for its user's approval: allow for it.
-        let first: Response = frame::read_frame_within(&mut recv, frame::ANSWER_TIMEOUT).await?;
+        let links::Opened {
+            link,
+            mut send,
+            mut recv,
+            first,
+        } = self
+            .links
+            .open(self.endpoint(), self.peers.addr_of(&peer.id), &request)
+            .await?;
         if !first.is_stream_open() {
-            conn.close(0u32.into(), b"refused");
             return Ok(Err(first));
         }
         let (io, peer) = stream::pair();
@@ -843,7 +893,11 @@ impl Node {
             let _ = send.finish();
             anyhow::Ok(())
         });
+        // Cancelling `done` must stop the sender too: the target then sees a broken stream.
+        let sender = AbortOnDrop(sender);
         let done = tokio::spawn(async move {
+            let _link = link;
+            let _sender = sender;
             loop {
                 // While this side uploads, the target may stay silent until it is done:
                 // QUIC notices a vanished peer, and the target's lease bounds the stream.
@@ -857,8 +911,6 @@ impl Node {
                         break;
                     }
                     Err(e) => {
-                        sender.abort();
-                        conn.close(0u32.into(), b"broken");
                         return Err(anyhow!("the stream broke: {e}"));
                     }
                 }
@@ -867,8 +919,6 @@ impl Node {
             let result: Response =
                 frame::read_frame_within(&mut recv, frame::ANSWER_TIMEOUT).await?;
             // The target has answered: whatever this side still meant to send is moot.
-            sender.abort();
-            conn.close(0u32.into(), b"done");
             Ok(result)
         });
         Ok(Ok(OpenStream { io, done }))
@@ -935,6 +985,7 @@ impl Node {
         for d in removed {
             self.bus.leases().revoke_device(d, "removed from the group");
             self.connections.close(d);
+            self.links.close(d);
         }
     }
 
@@ -956,19 +1007,11 @@ pub async fn join(
     network: Network,
 ) -> anyhow::Result<(DeviceLog, String)> {
     let endpoint = bind(identity, network, vec![]).await?;
-    let mut addr = EndpointAddr::new(invitation.inviter);
-    for a in &invitation.addrs {
-        if let Ok(sock) = a.parse::<SocketAddr>() {
-            addr = addr.with_ip_addr(sock);
-        }
-    }
-    if let Some(url) = invitation
-        .relay
-        .as_deref()
-        .and_then(|u| u.parse::<iroh::RelayUrl>().ok())
-    {
-        addr = addr.with_relay_url(url);
-    }
+    let addr = reach(
+        invitation.inviter,
+        &invitation.addrs,
+        invitation.relay.as_deref(),
+    );
     let result = async {
         let conn = endpoint
             .connect(addr, JOIN_ALPN)

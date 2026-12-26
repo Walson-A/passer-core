@@ -61,6 +61,16 @@ it will come.
   registers for remote notifications, and, when one arrives, starts its device and keeps
   it running for the few seconds iOS allows.
 
+- **A device that cannot scan**: it calls `offer_to_join`, shows the link as a QR code and
+  awaits `wait`; the approver scans it and calls `answer_offer`. Both then show the same six
+  digits.
+
+- **A TCP service of another device** (a local web server, say): the device that has it adds
+  a `passer_forward::Forward` module, the other calls `forward` and connects to the port it
+  gets on 127.0.0.1. Give the capability a long `lease_secs` in the policy if connections
+  must stay open, and keep the service's own authentication: any program on the calling
+  device can use the port.
+
 - **A devices screen**: `members()` returns each member with what it last said about itself
   (kind, OS and version, app version, when it last answered); declare your own with
   `set_device_details` before `start`. `member_capabilities(device)` lists what a member lets

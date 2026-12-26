@@ -3361,6 +3361,7 @@ dependencies = [
  "passer-bus",
  "passer-coord",
  "passer-device-info",
+ "passer-forward",
  "passer-identity",
  "passer-membership",
  "passer-node",
@@ -3382,6 +3383,20 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "passer-forward"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "passer-bus",
+ "passer-identity",
+ "passer-membership",
+ "passer-node",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
