@@ -13,6 +13,10 @@
 //! 4. Both screens can show [`sas_code`], a 6-digit code derived from the secret and both
 //!    keys. If the codes differ, someone is in the middle: cancel.
 //!
+//! When the new device cannot scan, the approver scans instead: the new device shows an
+//! [`Offer`] (its key, where it is, a one-time secret), and the approver sends it an
+//! invitation in an [`OfferAnswer`], keyed by that secret. Steps 2 to 4 then follow.
+//!
 //! A password-authenticated key exchange (SPAKE2) can replace the MAC later, so that a
 //! short typed code is enough; the QR path does not need it.
 
@@ -25,6 +29,7 @@ use crate::{Digest, GroupId};
 
 const JOIN_CONTEXT: &str = "membership/join/v1";
 const LINK_PREFIX: &str = "passer-core://join?";
+const OFFER_PREFIX: &str = "passer-core://offer?";
 
 /// Invitations live at most this long.
 pub const MAX_TTL_SECS: u64 = 15 * 60;
@@ -126,15 +131,7 @@ impl Invitation {
             hex::encode(self.secret),
             self.expires_at
         );
-        if !self.addrs.is_empty() {
-            link.push_str("&a=");
-            link.push_str(&self.addrs.join(","));
-        }
-        if let Some(relay) = &self.relay {
-            // Hex keeps the link free of characters that need escaping.
-            link.push_str("&u=");
-            link.push_str(&hex::encode(relay));
-        }
+        push_reach(&mut link, &self.addrs, self.relay.as_deref());
         if self.approver {
             link.push_str("&r=approver");
         }
@@ -143,56 +140,15 @@ impl Invitation {
 
     /// Parses a link. Unknown parameters are ignored; a newer major version is refused.
     pub fn parse_link(link: &str) -> Result<Self, PairingError> {
-        let query = link
-            .strip_prefix(LINK_PREFIX)
-            .ok_or(PairingError::BadLink)?;
-        let mut params: HashMap<&str, &str> = HashMap::new();
-        for pair in query.split('&') {
-            let (k, v) = pair.split_once('=').ok_or(PairingError::BadLink)?;
-            params.insert(k, v);
-        }
-        match params.get("v") {
-            Some(&"1") => {}
-            Some(_) => return Err(PairingError::UnsupportedVersion),
-            None => return Err(PairingError::BadLink),
-        }
-        let hex32 = |key: &str| -> Result<[u8; 32], PairingError> {
-            let raw = hex::decode(params.get(key).ok_or(PairingError::BadLink)?)
-                .map_err(|_| PairingError::BadLink)?;
-            raw.try_into().map_err(|_| PairingError::BadLink)
-        };
-        let inviter: DeviceId = params
-            .get("i")
-            .ok_or(PairingError::BadLink)?
-            .parse()
-            .map_err(|_| PairingError::BadLink)?;
-        let expires_at = params
-            .get("e")
-            .ok_or(PairingError::BadLink)?
-            .parse()
-            .map_err(|_| PairingError::BadLink)?;
-        let addrs = params
-            .get("a")
-            .map(|a| {
-                a.split(',')
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let params = LinkParams::parse(link, LINK_PREFIX)?;
         Ok(Self {
-            group: Digest(hex32("g")?),
-            inviter,
-            secret: hex32("s")?,
-            expires_at,
-            addrs,
-            // An unreadable relay is dropped, not fatal: direct addresses may still work.
-            relay: params
-                .get("u")
-                .and_then(|u| hex::decode(u).ok())
-                .and_then(|b| String::from_utf8(b).ok())
-                .filter(|u| valid_relay(u)),
-            approver: params.get("r") == Some(&"approver"),
+            group: Digest(params.bytes32("g")?),
+            inviter: params.parsed("i")?,
+            secret: params.bytes32("s")?,
+            expires_at: params.parsed("e")?,
+            addrs: params.addrs(),
+            relay: params.relay(),
+            approver: params.get("r") == Some("approver"),
         })
     }
 
@@ -201,6 +157,187 @@ impl Invitation {
             &self.secret,
             &join_bytes(&self.group, &self.inviter, device, name),
         )
+    }
+}
+
+/// The parameters both kinds of link share: where the device that shows the code is.
+fn push_reach(link: &mut String, addrs: &[String], relay: Option<&str>) {
+    if !addrs.is_empty() {
+        link.push_str("&a=");
+        link.push_str(&addrs.join(","));
+    }
+    if let Some(relay) = relay {
+        // Hex keeps the link free of characters that need escaping.
+        link.push_str("&u=");
+        link.push_str(&hex::encode(relay));
+    }
+}
+
+/// A link's parameters, once its prefix and version are known. Unknown ones are ignored.
+struct LinkParams<'a>(HashMap<&'a str, &'a str>);
+
+impl<'a> LinkParams<'a> {
+    fn parse(link: &'a str, prefix: &str) -> Result<Self, PairingError> {
+        let query = link.strip_prefix(prefix).ok_or(PairingError::BadLink)?;
+        let params = query
+            .split('&')
+            .map(|pair| pair.split_once('=').ok_or(PairingError::BadLink))
+            .collect::<Result<HashMap<_, _>, _>>()?;
+        match params.get("v") {
+            Some(&"1") => Ok(Self(params)),
+            Some(_) => Err(PairingError::UnsupportedVersion),
+            None => Err(PairingError::BadLink),
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<&'a str> {
+        self.0.get(key).copied()
+    }
+
+    fn parsed<T: std::str::FromStr>(&self, key: &str) -> Result<T, PairingError> {
+        self.get(key)
+            .and_then(|v| v.parse().ok())
+            .ok_or(PairingError::BadLink)
+    }
+
+    fn bytes32(&self, key: &str) -> Result<[u8; 32], PairingError> {
+        self.get(key)
+            .and_then(|v| hex::decode(v).ok())
+            .and_then(|raw| raw.try_into().ok())
+            .ok_or(PairingError::BadLink)
+    }
+
+    fn addrs(&self) -> Vec<String> {
+        self.get("a")
+            .into_iter()
+            .flat_map(|a| a.split(','))
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// An unreadable relay is dropped, not fatal: direct addresses may still work.
+    fn relay(&self) -> Option<String> {
+        self.get("u")
+            .and_then(|u| hex::decode(u).ok())
+            .and_then(|b| String::from_utf8(b).ok())
+            .filter(|u| valid_relay(u))
+    }
+}
+
+/// Shown by a device that wants to join but cannot scan: an approver scans it and sends an
+/// invitation back. It grants nothing by itself, and names no group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// The key of the device that wants to join. The approver connects to this key only.
+    pub device: DeviceId,
+    /// One-time random secret: proves to the new device that the answer comes from someone
+    /// who saw its screen.
+    pub secret: [u8; 32],
+    /// Unix seconds after which the device stops listening for an answer.
+    pub expires_at: u64,
+    /// Where the device can be reached directly (`ip:port`).
+    pub addrs: Vec<String>,
+    /// The relay the device uses, to reach it from anywhere.
+    pub relay: Option<String>,
+}
+
+impl Offer {
+    /// A fresh offer with a random secret, valid `ttl_secs` from `now` (Unix seconds),
+    /// capped at [`MAX_TTL_SECS`].
+    pub fn new(device: DeviceId, ttl_secs: u64, now: u64, addrs: Vec<String>) -> Self {
+        let mut secret = [0u8; 32];
+        rand::fill(&mut secret);
+        Self {
+            device,
+            secret,
+            expires_at: now + ttl_secs.min(MAX_TTL_SECS),
+            addrs,
+            relay: None,
+        }
+    }
+
+    /// The relay the device can be reached through. Ignored if it is not a plausible URL.
+    pub fn with_relay(mut self, url: impl Into<String>) -> Self {
+        let url = url.into();
+        if valid_relay(&url) {
+            self.relay = Some(url);
+        }
+        self
+    }
+
+    /// The link to show as a QR code. It contains the secret.
+    pub fn to_link(&self) -> String {
+        let mut link = format!(
+            "{OFFER_PREFIX}v=1&d={}&s={}&e={}",
+            self.device,
+            hex::encode(self.secret),
+            self.expires_at
+        );
+        push_reach(&mut link, &self.addrs, self.relay.as_deref());
+        link
+    }
+
+    /// Parses a link. Unknown parameters are ignored; a newer major version is refused.
+    pub fn parse_link(link: &str) -> Result<Self, PairingError> {
+        let params = LinkParams::parse(link, OFFER_PREFIX)?;
+        Ok(Self {
+            device: params.parsed("d")?,
+            secret: params.bytes32("s")?,
+            expires_at: params.parsed("e")?,
+            addrs: params.addrs(),
+            relay: params.relay(),
+        })
+    }
+
+    fn mac(&self, invitation: &str) -> blake3::Hash {
+        let mut data = b"offer/v1".to_vec();
+        data.extend_from_slice(self.device.as_bytes());
+        data.extend_from_slice(invitation.as_bytes());
+        blake3::keyed_hash(&self.secret, &data)
+    }
+}
+
+/// An approver's answer to an [`Offer`]: an invitation for the device that showed it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferAnswer {
+    /// The invitation, as a link ([`Invitation::to_link`]).
+    pub invitation: String,
+    /// Keyed BLAKE3 of the offering device and the invitation under the offer's secret.
+    #[serde(with = "crate::hex_array")]
+    pub mac: [u8; 32],
+}
+
+impl OfferAnswer {
+    /// Answers `offer` with `invitation`.
+    pub fn new(offer: &Offer, invitation: &Invitation) -> Self {
+        let invitation = invitation.to_link();
+        Self {
+            mac: *offer.mac(&invitation).as_bytes(),
+            invitation,
+        }
+    }
+
+    /// The invitation, if this answers `offer` in time and was issued by `authenticated`,
+    /// the key the transport proved the remote holds.
+    pub fn check(
+        &self,
+        offer: &Offer,
+        authenticated: &DeviceId,
+        now: u64,
+    ) -> Result<Invitation, PairingError> {
+        // blake3::Hash compares in constant time.
+        if offer.mac(&self.invitation) != blake3::Hash::from_bytes(self.mac) {
+            return Err(PairingError::Mismatch);
+        }
+        if offer.expires_at <= now {
+            return Err(PairingError::Expired);
+        }
+        let invitation = Invitation::parse_link(&self.invitation)?;
+        if invitation.inviter != *authenticated {
+            return Err(PairingError::Mismatch);
+        }
+        Ok(invitation)
     }
 }
 
@@ -291,6 +428,11 @@ impl InvitationBook {
     /// Records an invitation as pending, so a matching join request can redeem it.
     pub fn issue(&mut self, invitation: Invitation) {
         self.pending.push(invitation);
+    }
+
+    /// Withdraws a pending invitation: it can no longer be redeemed.
+    pub fn withdraw(&mut self, invitation: &Invitation) {
+        self.pending.retain(|pending| pending != invitation);
     }
 
     /// How many invitations are pending, expired ones included until the next
@@ -520,6 +662,46 @@ mod tests {
             .unwrap()
             .approver
         );
+    }
+
+    #[test]
+    fn offer_roundtrip_and_answer() {
+        let (pc, _, inv, mut book) = setup();
+        let tv = Identity::generate();
+        let offer = Offer::new(tv.id(), 300, 100, vec!["192.168.1.20:4433".into()])
+            .with_relay("https://relay.example");
+        let scanned = Offer::parse_link(&offer.to_link()).unwrap();
+        assert_eq!(scanned, offer);
+        // The two kinds of link are not interchangeable.
+        assert!(Invitation::parse_link(&offer.to_link()).is_err());
+        assert!(Offer::parse_link(&inv.to_link()).is_err());
+
+        let answer = OfferAnswer::new(&scanned, &inv);
+        assert_eq!(answer.check(&offer, &pc.id(), 150).unwrap(), inv);
+        // Forwarded by another device, late, altered, or from someone who guessed.
+        assert_eq!(
+            answer.check(&offer, &tv.id(), 150),
+            Err(PairingError::Mismatch)
+        );
+        assert_eq!(
+            answer.check(&offer, &pc.id(), 400),
+            Err(PairingError::Expired)
+        );
+        let mut altered = answer.clone();
+        altered.invitation.push_str("&r=approver");
+        assert_eq!(
+            altered.check(&offer, &pc.id(), 150),
+            Err(PairingError::Mismatch)
+        );
+        let guessed = Offer::new(tv.id(), 300, 100, vec![]);
+        assert_eq!(
+            OfferAnswer::new(&guessed, &inv).check(&offer, &pc.id(), 150),
+            Err(PairingError::Mismatch)
+        );
+
+        // An answer that never arrived leaves nothing to redeem.
+        book.withdraw(&inv);
+        assert!(!book.has_open(150));
     }
 
     #[test]

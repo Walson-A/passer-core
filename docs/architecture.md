@@ -66,15 +66,30 @@ capped at 4096 entries.
    is consumed, and the inviter appends a signed `add`.
 4. Both sides can show the same 6-digit SAS derived from the secret and both keys.
 
+When the new device cannot scan (a PC, a TV), the approver scans instead:
+
+1. The new device shows an `Offer`: its id, a 256-bit one-time secret, an expiry (≤ 15
+   minutes) and where it is, as a link `passer-core://offer?v=1&d=…&s=…&e=…&a=…&u=…`. It
+   grants nothing and names no group.
+2. The approver connects to that id on the offer ALPN and sends an invitation (valid 2
+   minutes) with a BLAKE3 MAC keyed by the offer's secret.
+3. The new device checks the MAC, the expiry, and that the invitation's inviter is the key
+   the transport authenticated. Any other answer is refused, and it keeps waiting.
+4. It redeems the invitation as above, with the same 6-digit SAS.
+
 ## L2 — Node and transport (`passer-node`)
 
-One iroh endpoint per device, keyed by its identity. Three protocols, one ALPN each:
+One iroh endpoint per device, keyed by its identity. One ALPN per protocol:
 
 | ALPN | Who may connect | What happens |
 |---|---|---|
 | `passer-core/bus/1` | members only (checked at accept, then again per request) | one request/response, or one stream, per bidirectional QUIC stream |
 | `passer-core/log/1` | members only | returns the current device log |
 | `passer-core/join/1` | anyone | redeems an invitation, or nothing |
+| `passer-core/offer/1` | anyone, on a device that shows an offer and is in no group yet | receives an invitation |
+
+The streams a device opens towards one member share a connection, kept 30 seconds after the
+last one ends; calls use a connection of their own.
 
 Frames are a 4-byte big-endian length (≤ 1 MiB, checked before allocating) followed by
 JSON. A stream (`Request.stream = true`) starts the same way; once the target accepts

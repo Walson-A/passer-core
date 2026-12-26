@@ -18,6 +18,8 @@
 #![warn(missing_docs)]
 
 mod files;
+mod forward;
+mod joining;
 mod members;
 mod streams;
 
@@ -27,6 +29,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 pub use files::StreamKind;
+pub use forward::LocalForward;
+pub use joining::JoinOffer;
 use members::MemberCache;
 /// The bus types a Rust host needs for `add_module`, `set_indicator` and `open_stream`.
 pub use passer_bus;
@@ -36,10 +40,10 @@ use passer_bus::{
 };
 use passer_identity::{DeviceId, Identity, IdentityError, KeyStore};
 use passer_membership::DeviceLog;
-use passer_membership::pairing::Invitation;
+use passer_membership::pairing::{Invitation, Offer};
 pub use passer_node::OpenStream;
 use passer_node::approval::{ApprovalModule, ApprovalPrompt, Prompter, RemoteApprover};
-use passer_node::{Group, Network, Node, NodeOptions, now_secs};
+use passer_node::{Group, Network, Node, NodeOptions, PendingOffer, now_secs};
 use serde_json::Value;
 pub use streams::{
     AppIndicator, IndicatedSession, ServedStream, StreamHandle, StreamServer, StreamSink,
@@ -77,6 +81,9 @@ pub enum PasserError {
         /// What went wrong, for logs.
         message: String,
     },
+    /// The app itself gave up, with `cancel`.
+    #[error("cancelled")]
+    Cancelled,
     /// The other device answered, and said no (or failed). `code` is stable, e.g.
     /// `denied`, `not_member`, `approval_timeout`, `invalid_input`.
     #[error("{code}: {message}")]
@@ -973,6 +980,27 @@ impl PasserDevice {
         })
     }
 
+    /// Joins a group without scanning anything: shows a code for an approver to scan. Show
+    /// [`JoinOffer::link`] as a QR code, then await [`JoinOffer::wait`].
+    pub async fn offer_to_join(
+        &self,
+        minutes: u32,
+        network: NetworkKind,
+    ) -> Result<Arc<JoinOffer>, PasserError> {
+        if self.has_group() {
+            return Err(PasserError::AlreadyInGroup);
+        }
+        let ttl = u64::from(minutes) * 60;
+        let pending = PendingOffer::open(&self.identity, Network::try_from(network)?, ttl)
+            .await
+            .map_err(PasserError::network)?;
+        Ok(JoinOffer::new(
+            pending,
+            self.identity.clone(),
+            self.group_path(),
+        ))
+    }
+
     /// The group's members, as this device's verified log says, with what each last said
     /// about itself.
     pub fn members(&self) -> Result<Vec<MemberInfo>, PasserError> {
@@ -1335,6 +1363,33 @@ impl PasserDevice {
             link: inv.to_link(),
             expires_at: inv.expires_at,
         })
+    }
+
+    /// Invites the device whose code was scanned ([`PasserDevice::offer_to_join`]). It joins
+    /// at once: the admission listener then gives the six digits to compare. Only an
+    /// approver can invite.
+    pub async fn answer_offer(&self, link: String, as_approver: bool) -> Result<(), PasserError> {
+        let offer = Offer::parse_link(&link).map_err(PasserError::invalid)?;
+        self.node()
+            .await?
+            .answer_offer(&offer, as_approver)
+            .await
+            .map_err(PasserError::network)
+    }
+
+    /// Opens a port of 127.0.0.1 that leads to a TCP service another member (by name or id)
+    /// offers as `capability` (see the `passer-forward` crate). `port` 0 picks a free one.
+    /// Any program on this device can use the port: the service must keep its own
+    /// authentication.
+    pub async fn forward(
+        &self,
+        device: String,
+        capability: String,
+        port: u16,
+    ) -> Result<Arc<LocalForward>, PasserError> {
+        let node = self.node().await?;
+        let id = self.resolve(node.group(), &device)?;
+        LocalForward::open(node, id, capability, port).await
     }
 
     /// Calls a capability on another member (by name or id). Input and output are JSON.

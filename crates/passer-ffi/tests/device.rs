@@ -988,3 +988,45 @@ async fn a_member_that_calls_counts_as_seen() {
     pc.stop().await;
     phone.stop().await;
 }
+
+/// Keeps the codes an approver shows.
+#[derive(Default)]
+struct Codes(Mutex<Vec<String>>);
+
+impl passer_ffi::AdmissionListener for Codes {
+    fn admitted(&self, _: String, name: String, sas: String) {
+        self.0.lock().unwrap().push(format!("{name} {sas}"));
+    }
+}
+
+#[tokio::test]
+async fn a_pc_that_cannot_scan_shows_a_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let phone = device(&dir, "phone", Arc::default());
+    let codes = Arc::new(Codes::default());
+    phone.create_group("Home".into(), "iPhone".into()).unwrap();
+    phone.set_admission_listener(codes.clone());
+    phone.start(NetworkKind::LocalOnly, None).await.unwrap();
+
+    let pc = device(&dir, "pc", Arc::default());
+    // Closed before anyone scanned it.
+    let cancelled = pc.offer_to_join(5, NetworkKind::LocalOnly).await.unwrap();
+    let (waited, ()) = tokio::join!(cancelled.wait("PC".into()), cancelled.cancel());
+    assert!(matches!(waited, Err(PasserError::Cancelled)));
+    assert!(!pc.has_group());
+
+    let offer = pc.offer_to_join(5, NetworkKind::LocalOnly).await.unwrap();
+    let (joined, answered) = tokio::join!(
+        offer.wait("PC".into()),
+        phone.answer_offer(offer.link(), false)
+    );
+    answered.unwrap();
+    let joined = joined.unwrap();
+    assert_eq!(joined.group_name, "Home");
+    assert_eq!(*codes.0.lock().unwrap(), [format!("PC {}", joined.sas)]);
+    assert!(pc.has_group());
+    assert!(matches!(
+        pc.offer_to_join(5, NetworkKind::LocalOnly).await,
+        Err(PasserError::AlreadyInGroup)
+    ));
+}

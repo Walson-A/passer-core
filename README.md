@@ -175,6 +175,7 @@ The bindings expose a single object, `PasserDevice`. Prototype builds for phones
 | [`passer-bus`](crates/passer-bus) | the checkpoint: rules, approvals, sessions, journal |
 | [`passer-files`](crates/passer-files) | module: send, list and fetch files |
 | [`passer-exec`](crates/passer-exec) | module: run a command fixed by the host app |
+| [`passer-forward`](crates/passer-forward) | module: reach a local TCP service of another device |
 | [`passer-device-info`](crates/passer-device-info) | module: describe the device |
 | [`passer-mcp`](crates/passer-mcp) | the bridge for AI agents |
 | [`passer-ffi`](crates/passer-ffi) | the library for apps, with Swift and Kotlin bindings |
