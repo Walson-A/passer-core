@@ -9,7 +9,7 @@ use tokio::task::JoinHandle;
 
 use crate::PasserError;
 
-/// An open local port, from [`crate::PasserDevice::forward`]. Closed by [`Self::close`], or
+/// An open local port, from [`crate::PasserDevice::forward`]. Closed by [`Self::stop`], or
 /// when the last reference goes.
 #[derive(uniffi::Object)]
 pub struct LocalForward {
@@ -41,7 +41,7 @@ impl LocalForward {
     }
 
     /// Closes the port and the connections made through it.
-    pub fn close(&self) {
+    pub fn stop(&self) {
         self.task.abort();
     }
 }
